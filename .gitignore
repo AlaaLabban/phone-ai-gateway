@@ -1,0 +1,17 @@
+# secrets and per-machine settings
+.env
+brain.env
+config/pjsip.conf
+
+# large or generated: fetched by the scripts in scripts/
+models/
+sounds/
+
+# runtime state: recordings, call files, answers
+spool/
+log/
+
+*.wav
+*.sln16
+*.bak
+__pycache__/
