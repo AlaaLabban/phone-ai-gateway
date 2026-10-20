@@ -26,6 +26,23 @@ Hanging up is also the end-of-message marker, which removes the need for silence
 
 The pieces talk to each other through files in a spool directory, written atomically (write to a staging directory, then `rename`), so no component ever reads a half-written file and any of them can be restarted independently.
 
+## Extension map
+
+The first digit dialled chooses the brain. The rest of the pipeline is identical, so a brain is just "text in, text out".
+
+| Digit | Brain | Notes |
+|---|---|---|
+| `1` | A local model on the server | Fully private. Needs a local LLM, which does not exist yet. |
+| `2` | Claude, through the official `claude -p` CLI run headless on the server | Logged in normally with your own subscription. Only the transcript text leaves the machine. |
+
+Claude is run with minimal settings: an empty scratch directory, no tools, no MCP servers, no saved session, a system prompt that asks for short plain-text spoken answers, a timeout and a daily call cap. Use your own login only; do not serve other people's requests through it.
+
+## Delivery
+
+By default the phone rings back and the reply is played on the handset. A caller can ask for **"answer via speaker"** at the end of the message: no ring, and the reply plays on the server's own speaker instead. Because speech-to-text can mishear a fixed phrase, a keypad digit pressed before hanging up is planned as a fallback. The phrase is stripped before the text reaches the model.
+
+Hands-free talking is deliberately dropped. The real need is only to *hear the answer aloud without holding the handset*, and a speaker on the server covers that without a speakerphone.
+
 ## Phone hardware options
 
 The retro handset plus an analog adapter (a Grandstream HT801) is the chosen look: it keeps the real ring and the feel of a landline.
