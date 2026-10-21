@@ -1,0 +1,13 @@
+services:
+  asterisk:
+    image: andrius/asterisk:latest
+    container_name: asterisk
+    network_mode: host          # SIP and RTP are bound to the LAN address in pjsip.conf; never publish them
+    restart: unless-stopped
+    volumes:
+      - ./config:/etc/asterisk
+      - ./spool:/var/spool/asterisk
+      - ./log:/var/log/asterisk
+      - ./sounds:/var/lib/asterisk/sounds
+    labels:
+      - com.centurylinklabs.watchtower.enable=false

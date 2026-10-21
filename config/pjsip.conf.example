@@ -1,0 +1,43 @@
+; Template: scripts/render-config.sh fills the @...@ markers from .env and writes config/pjsip.conf
+; (git-ignored, mode 600, because it holds the SIP secret).
+
+[transport-udp]
+type=transport
+protocol=udp
+bind=@PBX_IP@:5060              ; LAN address only, never 0.0.0.0
+local_net=@LAN_CIDR@
+
+[100]
+type=endpoint
+context=from-phone
+disallow=all
+allow=ulaw,alaw
+dtmf_mode=rfc4733
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+auth=100-auth
+aors=100
+callerid=Phone <100>
+
+[100-auth]
+type=auth
+auth_type=userpass
+username=100
+password=@SIP_PASSWORD@
+
+[100]
+type=aor
+max_contacts=1
+remove_existing=yes
+qualify_frequency=30
+default_expiration=300
+maximum_expiration=300          ; the adapter only re-registers on its own timer, so keep the window short
+minimum_expiration=60
+
+; Only the adapter's address may present itself as extension 100.
+[100-lan-only]
+type=identify
+endpoint=100
+match=@ATA_IP@
