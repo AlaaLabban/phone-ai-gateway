@@ -4,6 +4,7 @@ Watches INBOX for `<id>.done` markers written by Asterisk's `h` extension, trans
 `<id>.wav`, builds a reply, speaks it, and queues an Asterisk call file that rings the phone.
 The brain is an echo placeholder until a real model exists (see think()).
 """
+import json
 import os
 import re
 import time
@@ -21,6 +22,8 @@ INBOX = f"{SPOOL}/inbox"
 REPLIES = f"{SPOOL}/replies"
 OUTGOING = f"{SPOOL}/outgoing"
 STAGING = f"{SPOOL}/callfiles-tmp"
+BRAIN_DIR = f"{SPOOL}/brain"
+BRAIN_WAIT_SECONDS = 120
 VOICE = "/models/piper/en_US-lessac-medium.onnx"
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 PHONE = os.environ.get("PHONE_CHANNEL", "PJSIP/100")
@@ -36,9 +39,34 @@ def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
+def ask_claude(call_id, text):
+    """Brain 2: hand the transcript to the host-side claude-brain service (it holds the Claude login)
+    through a file pair in BRAIN_DIR, and wait for its answer."""
+    if not text:
+        return "I did not hear anything."
+    os.makedirs(BRAIN_DIR, exist_ok=True)
+    question, answer = f"{BRAIN_DIR}/{call_id}.q", f"{BRAIN_DIR}/{call_id}.a"
+    with open(f"{question}.tmp", "w") as f:
+        json.dump({"text": text}, f)
+    os.rename(f"{question}.tmp", question)
+    deadline = time.time() + BRAIN_WAIT_SECONDS
+    while time.time() < deadline:
+        if os.path.exists(answer):
+            with open(answer) as f:
+                reply = f.read().strip()
+            os.remove(answer)
+            return reply or "Claude gave an empty answer."
+        time.sleep(0.5)
+    if os.path.exists(question):
+        os.remove(question)
+    return "Claude is not responding. Is the bridge service running?"
+
+
 def think(brain, text, lang, call_id):
-    """brain is the leading digit dialled. Every brain echoes until a real model is plugged in here."""
-    label = {"1": "Extension one", "2": "Extension two"}.get(brain, "Unknown extension")
+    """brain is the leading digit dialled: 1 = local model (not built yet, echoes), 2 = Claude."""
+    if brain == "2":
+        return ask_claude(call_id, text)
+    label = {"1": "Extension one, local model"}.get(brain, "Unknown extension")
     if not text:
         return f"{label}. I did not hear anything."
     if lang != "en":
