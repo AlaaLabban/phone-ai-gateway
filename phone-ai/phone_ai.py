@@ -5,6 +5,7 @@ Watches INBOX for `<id>.done` markers written by Asterisk's `h` extension, trans
 The brain is an echo placeholder until a real model exists (see think()).
 """
 import os
+import re
 import time
 import wave
 import glob
@@ -24,6 +25,9 @@ VOICE = "/models/piper/en_US-lessac-medium.onnx"
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 PHONE = os.environ.get("PHONE_CHANNEL", "PJSIP/100")
 REPLY_TTL_SECONDS = 2 * 3600
+DEFAULT_DELAY = 5          # seconds, when no delay is dialled after a brain-3 recording
+MAX_DELAY = 24 * 3600
+MIN_MEMO_BYTES = 4000      # 8 kHz 16-bit mono is 16 kB/s, so this is ~0.25 s: anything shorter is an accidental dial
 
 LANGUAGES = {"ar": "Arabic", "en": "English", "fr": "French", "es": "Spanish", "ru": "Russian"}
 
@@ -69,7 +73,7 @@ def speak(text, out_sln16):
     os.remove(tmp_wav)
 
 
-def queue_callback(call_id):
+def queue_callback(call_id, fire_at=None):
     body = (
         f"Channel: {PHONE}\n"
         'CallerID: "Assistant" <100>\n'
@@ -80,16 +84,40 @@ def queue_callback(call_id):
     staged = f"{STAGING}/{call_id}.call"
     with open(staged, "w") as f:
         f.write(body)
+    if fire_at:
+        os.utime(staged, (fire_at, fire_at))  # Asterisk treats a future mtime as "do not start before then"
     os.rename(staged, f"{OUTGOING}/{call_id}.call")  # atomic: Asterisk never sees a half-written file
+
+
+def memo(call_id, wav_path, delay_text, hung_up_at):
+    """Brain 3: no STT, no brain. Play the recording back to the phone `delay` seconds after the hang-up."""
+    if os.path.getsize(wav_path) < MIN_MEMO_BYTES:
+        log(f"{call_id}: recording too short, ignored")
+        os.remove(wav_path)
+        return
+    delay = int(delay_text) if re.fullmatch(r"\d{1,5}", delay_text) else DEFAULT_DELAY
+    delay = min(max(delay, 1), MAX_DELAY)
+    fire_at = max(hung_up_at + delay, time.time())
+    reply = f"{REPLIES}/{call_id}.wav"
+    os.replace(wav_path, reply)
+    os.utime(reply, (fire_at, fire_at))  # the 2 h sweep then counts from the ring time, not from now
+    queue_callback(call_id, fire_at)
+    log(f"{call_id}: memo, rings in {delay}s ({os.path.getsize(reply)} bytes)")
 
 
 def process(done_path):
     call_id = os.path.basename(done_path)[: -len(".done")]
     brain = call_id.rsplit("-b", 1)[-1] if "-b" in call_id else "?"
     wav_path = f"{INBOX}/{call_id}.wav"
+    hung_up_at = os.path.getmtime(done_path)
+    with open(done_path) as f:
+        marker_text = f.read().strip()
     os.remove(done_path)
     if not os.path.exists(wav_path):
         log(f"{call_id}: no recording, skipped")
+        return
+    if brain == "3":
+        memo(call_id, wav_path, marker_text, hung_up_at)
         return
     try:
         started = time.time()
