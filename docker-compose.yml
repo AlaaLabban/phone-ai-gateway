@@ -11,3 +11,16 @@ services:
       - ./sounds:/var/lib/asterisk/sounds
     labels:
       - com.centurylinklabs.watchtower.enable=false
+  phone-ai:
+    build: ./phone-ai
+    image: phone-ai:0.1
+    container_name: phone-ai
+    user: "1000:1000"
+    restart: unless-stopped
+    environment:
+      - HOME=/tmp
+    volumes:
+      - ./spool:/var/spool/asterisk
+      - ./models:/models
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
