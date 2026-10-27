@@ -24,3 +24,20 @@ services:
       - ./models:/models
     labels:
       - com.centurylinklabs.watchtower.enable=false
+  phone-tts:
+    build: ./phone-tts
+    image: phone-tts:0.1
+    container_name: phone-tts
+    user: "1000:1000"
+    restart: unless-stopped
+    network_mode: none          # the voice container has no network at all: it only reads and writes spool files
+    cpus: 8
+    mem_limit: 8g
+    environment:
+      - HOME=/tmp
+      - OMP_NUM_THREADS=8
+    volumes:
+      - ./spool:/var/spool/asterisk
+      - ./models:/models:ro
+    labels:
+      - com.centurylinklabs.watchtower.enable=false

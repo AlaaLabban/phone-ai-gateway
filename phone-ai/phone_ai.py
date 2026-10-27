@@ -1,7 +1,9 @@
-"""Phone AI pipeline: recorded message -> faster-whisper -> brain -> Piper -> ring-back call file.
+"""Phone AI pipeline: recorded message -> faster-whisper -> brain -> Piper/Lahgtna -> ring-back call file.
 
 Watches INBOX for `<id>.done` markers written by Asterisk's `h` extension, transcribes
 `<id>.wav`, builds a reply, speaks it, and queues an Asterisk call file that rings the phone.
+English replies are spoken by Piper in this process; Arabic replies are spoken by the separate
+`phone-tts` container (Lahgtna, Saudi dialect) through a file pair in TTS_DIR.
 The brain is an echo placeholder until a real model exists (see think()).
 """
 import json
@@ -24,6 +26,8 @@ OUTGOING = f"{SPOOL}/outgoing"
 STAGING = f"{SPOOL}/callfiles-tmp"
 BRAIN_DIR = f"{SPOOL}/brain"
 BRAIN_WAIT_SECONDS = 120
+TTS_DIR = f"{SPOOL}/tts"
+TTS_WAIT_SECONDS = 420     # Lahgtna runs ~3-4x slower than real time on this CPU: a 30 s answer needs ~2 min
 VOICE = "/models/piper/en_US-lessac-medium.onnx"
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 PHONE = os.environ.get("PHONE_CHANNEL", "PJSIP/100")
@@ -39,15 +43,16 @@ def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-def ask_claude(call_id, text):
+def ask_claude(call_id, text, lang="en"):
     """Brain 2: hand the transcript to the host-side claude-brain service (it holds the Claude login)
-    through a file pair in BRAIN_DIR, and wait for its answer."""
+    through a file pair in BRAIN_DIR, and wait for its answer. `lang` tells it which language to answer in."""
+    ar = lang == "ar"
     if not text:
-        return "I did not hear anything."
+        return "لم أسمع شيئاً." if ar else "I did not hear anything."
     os.makedirs(BRAIN_DIR, exist_ok=True)
     question, answer = f"{BRAIN_DIR}/{call_id}.q", f"{BRAIN_DIR}/{call_id}.a"
     with open(f"{question}.tmp", "w") as f:
-        json.dump({"text": text}, f)
+        json.dump({"text": text, "lang": lang}, f)
     os.rename(f"{question}.tmp", question)
     deadline = time.time() + BRAIN_WAIT_SECONDS
     while time.time() < deadline:
@@ -55,17 +60,19 @@ def ask_claude(call_id, text):
             with open(answer) as f:
                 reply = f.read().strip()
             os.remove(answer)
-            return reply or "Claude gave an empty answer."
+            return reply or ("أعطاني كلود إجابة فارغة." if ar else "Claude gave an empty answer.")
         time.sleep(0.5)
     if os.path.exists(question):
         os.remove(question)
-    return "Claude is not responding. Is the bridge service running?"
+    return "كلود لا يستجيب. هل خدمة الربط تعمل؟" if ar else "Claude is not responding. Is the bridge service running?"
 
 
 def think(brain, text, lang, call_id):
     """brain is the leading digit dialled: 1 = local model (not built yet, echoes), 2 = Claude."""
     if brain == "2":
-        return ask_claude(call_id, text)
+        return ask_claude(call_id, text, lang)
+    if brain == "1" and lang == "ar":
+        return f"التحويلة واحد، النموذج المحلي. قلت: {text}" if text else "التحويلة واحد. لم أسمع شيئاً."
     label = {"1": "Extension one, local model"}.get(brain, "Unknown extension")
     if not text:
         return f"{label}. I did not hear anything."
@@ -86,18 +93,52 @@ def load_audio(path):
     return np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
 
 
-def speak(text, out_sln16):
-    """Piper writes 22.05 kHz WAV; resample to the 16 kHz signed-linear raw Asterisk plays as .sln16."""
-    tmp_wav = out_sln16 + ".tmp.wav"
-    with wave.open(tmp_wav, "wb") as wav:
-        voice.synthesize_wav(text, wav)
+def wav_to_sln16(wav_path, out_sln16):
+    """Resample any WAV (Piper 22.05 kHz, Lahgtna 24 kHz) to the 16 kHz signed-linear raw Asterisk plays as .sln16."""
     resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
-    with av.open(tmp_wav) as container, open(out_sln16, "wb") as out:
+    with av.open(wav_path) as container, open(out_sln16, "wb") as out:
         for frame in container.decode(audio=0):
             for piece in resampler.resample(frame):
                 out.write(piece.to_ndarray().tobytes())
         for piece in resampler.resample(None):
             out.write(piece.to_ndarray().tobytes())
+
+
+def speak_arabic(text, out_sln16):
+    """Hand the text to the phone-tts container (Lahgtna, Saudi dialect) through a file pair in TTS_DIR."""
+    call_id = os.path.basename(out_sln16)[: -len(".sln16")]
+    os.makedirs(TTS_DIR, exist_ok=True)
+    request, wav, err = f"{TTS_DIR}/{call_id}.t", f"{TTS_DIR}/{call_id}.wav", f"{TTS_DIR}/{call_id}.err"
+    with open(f"{request}.tmp", "w") as f:
+        json.dump({"text": text}, f)
+    os.rename(f"{request}.tmp", request)
+    deadline = time.time() + TTS_WAIT_SECONDS
+    while time.time() < deadline:
+        if os.path.exists(err):
+            with open(err) as f:
+                reason = f.read().strip()
+            os.remove(err)
+            raise RuntimeError(f"Arabic voice failed: {reason}")
+        if os.path.exists(wav):
+            wav_to_sln16(wav, out_sln16)
+            os.remove(wav)
+            return
+        time.sleep(1)
+    if os.path.exists(request):
+        os.remove(request)
+    raise RuntimeError("Arabic voice did not answer in time. Is the phone-tts container running?")
+
+
+def speak(text, out_sln16, lang="en"):
+    """English: Piper writes 22.05 kHz WAV here. Arabic: the phone-tts container does it. Either way the
+    result is a 16 kHz raw .sln16 that Asterisk plays."""
+    if lang == "ar":
+        speak_arabic(text, out_sln16)
+        return
+    tmp_wav = out_sln16 + ".tmp.wav"
+    with wave.open(tmp_wav, "wb") as wav:
+        voice.synthesize_wav(text, wav)
+    wav_to_sln16(tmp_wav, out_sln16)
     os.remove(tmp_wav)
 
 
@@ -153,7 +194,7 @@ def process(done_path):
         text = " ".join(s.text.strip() for s in segments).strip()
         log(f"{call_id}: brain={brain} lang={info.language} stt={time.time() - started:.1f}s text={text!r}")
         reply = think(brain, text, info.language, call_id)
-        speak(reply, f"{REPLIES}/{call_id}.sln16")
+        speak(reply, f"{REPLIES}/{call_id}.sln16", info.language)
         queue_callback(call_id)
         log(f"{call_id}: call file queued ({time.time() - started:.1f}s total)")
     except Exception:
@@ -169,7 +210,8 @@ def process(done_path):
 
 def sweep_replies():
     cutoff = time.time() - REPLY_TTL_SECONDS
-    for path in glob.glob(f"{REPLIES}/*.sln16") + glob.glob(f"{REPLIES}/*.wav"):
+    for path in (glob.glob(f"{REPLIES}/*.sln16") + glob.glob(f"{REPLIES}/*.wav")
+                 + glob.glob(f"{TTS_DIR}/*.wav") + glob.glob(f"{TTS_DIR}/*.err")):
         if os.path.getmtime(path) < cutoff:
             os.remove(path)
 
