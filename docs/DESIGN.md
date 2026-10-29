@@ -35,7 +35,7 @@ The first digit dialled chooses the brain. The rest of the pipeline is identical
 | `1` | A local model on the server | Fully private. Needs a local LLM, which does not exist yet. |
 | `2` | Claude, through the official `claude -p` CLI run headless on the server | Logged in normally with your own subscription. Only the transcript text leaves the machine. |
 
-Claude is run with minimal settings: an empty scratch directory, no tools, no MCP servers, no saved session, a system prompt that asks for short plain-text spoken answers, a timeout and a daily call cap. Use your own login only; do not serve other people's requests through it.
+Claude is run with minimal settings: no MCP servers, no saved session, a system prompt that asks for short plain-text spoken answers, a timeout and a daily call cap. Without a notes folder it gets no tools at all; with one it gets read-only tools in that folder ([NOTES-ACCESS.md](NOTES-ACCESS.md)). Use your own login only; do not serve other people's requests through it.
 
 ## Delivery
 
