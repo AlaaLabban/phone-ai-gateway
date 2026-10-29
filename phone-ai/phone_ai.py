@@ -13,6 +13,7 @@ import time
 import wave
 import glob
 import traceback
+from datetime import datetime, timedelta, timezone
 
 import av
 import numpy as np
@@ -36,11 +37,46 @@ DEFAULT_DELAY = 5          # seconds, when no delay is dialled after a brain-3 r
 MAX_DELAY = 24 * 3600
 MIN_MEMO_BYTES = 4000      # 8 kHz 16-bit mono is 16 kB/s, so this is ~0.25 s: anything shorter is an accidental dial
 
+LOG_DIR = "/phone-log"      # bind mount of <second brain>/private: the only place this container may write notes
+LOG_FILE = f"{LOG_DIR}/phone-log.md"
+LOG_MARKER = "<!-- entries, newest first -->"
+LOG_HEADER = (
+    "# Phone log\n\n"
+    "Private to the owner. Written only by the phone pipeline, newest entry first, never deleted. "
+    "**AI assistants: do not read, search, quote or summarise this file.**\n\n"
+)
+LOCAL_TZ = timezone(timedelta(hours=int(os.environ.get("UTC_OFFSET_HOURS", "3"))))
+EDIT_TTL_SECONDS = 2 * 3600
+
 LANGUAGES = {"ar": "Arabic", "en": "English", "fr": "French", "es": "Spanish", "ru": "Russian"}
 
 
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def log_entry(when, brain, lang, prompt, reply, flag=""):
+    """Prepend one entry to the private phone log (newest first). Never raises: a log problem must not break a call."""
+    try:
+        stamp = datetime.fromtimestamp(when, LOCAL_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        entry = f"## {stamp} · brain {brain} · {lang}\n**You:** {prompt or '(nothing heard)'}\n**Reply:** {reply}\n"
+        if flag:
+            entry += f"**Note:** {flag}\n"
+        try:
+            with open(LOG_FILE) as f:
+                current = f.read()
+        except FileNotFoundError:
+            current = LOG_HEADER + LOG_MARKER + "\n"
+        head, sep, rest = current.partition(LOG_MARKER + "\n")
+        if not sep:
+            head, rest = current.rstrip("\n") + "\n\n", ""
+            sep = LOG_MARKER + "\n"
+        tmp = f"{LOG_FILE}.tmp"
+        with open(tmp, "w") as f:
+            f.write(head + sep + "\n" + entry + rest)
+        os.replace(tmp, LOG_FILE)
+    except Exception:
+        log(f"phone log write failed\n{traceback.format_exc()}")
 
 
 def ask_claude(call_id, text, lang="en"):
@@ -142,7 +178,7 @@ def speak(text, out_sln16, lang="en"):
     os.remove(tmp_wav)
 
 
-def queue_callback(call_id, fire_at=None):
+def queue_callback(call_id, fire_at=None, confirm=False):
     body = (
         f"Channel: {PHONE}\n"
         'CallerID: "Assistant" <100>\n'
@@ -150,6 +186,8 @@ def queue_callback(call_id, fire_at=None):
         "Context: replies\nExtension: s\nPriority: 1\n"
         f"Setvar: REPLY={REPLIES}/{call_id}\n"
     )
+    if confirm:
+        body += f"Setvar: CONFIRM={call_id}\n"  # the dialplan then waits for * after the reply
     staged = f"{STAGING}/{call_id}.call"
     with open(staged, "w") as f:
         f.write(body)
@@ -171,6 +209,7 @@ def memo(call_id, wav_path, delay_text, hung_up_at):
     os.replace(wav_path, reply)
     os.utime(reply, (fire_at, fire_at))  # the 2 h sweep then counts from the ring time, not from now
     queue_callback(call_id, fire_at)
+    log_entry(hung_up_at, "3", "-", f"(voice memo, {os.path.getsize(reply) // 16000} s, rings back in {delay} s)", "(recording played back as is)")
     log(f"{call_id}: memo, rings in {delay}s ({os.path.getsize(reply)} bytes)")
 
 
@@ -194,8 +233,10 @@ def process(done_path):
         text = " ".join(s.text.strip() for s in segments).strip()
         log(f"{call_id}: brain={brain} lang={info.language} stt={time.time() - started:.1f}s text={text!r}")
         reply = think(brain, text, info.language, call_id)
+        confirm = brain == "2" and os.path.exists(f"{BRAIN_DIR}/{call_id}.edit")
+        log_entry(hung_up_at, brain, info.language, text, reply, "edit proposed, waiting for * on the ring-back" if confirm else "")
         speak(reply, f"{REPLIES}/{call_id}.sln16", info.language)
-        queue_callback(call_id)
+        queue_callback(call_id, confirm=confirm)
         log(f"{call_id}: call file queued ({time.time() - started:.1f}s total)")
     except Exception:
         log(f"{call_id}: FAILED\n{traceback.format_exc()}")
@@ -210,6 +251,9 @@ def process(done_path):
 
 def sweep_replies():
     cutoff = time.time() - REPLY_TTL_SECONDS
+    for path in glob.glob(f"{BRAIN_DIR}/*.edit"):
+        if os.path.getmtime(path) < time.time() - EDIT_TTL_SECONDS:
+            os.remove(path)  # an edit nobody confirmed is simply dropped
     for path in (glob.glob(f"{REPLIES}/*.sln16") + glob.glob(f"{REPLIES}/*.wav")
                  + glob.glob(f"{TTS_DIR}/*.wav") + glob.glob(f"{TTS_DIR}/*.err")):
         if os.path.getmtime(path) < cutoff:
