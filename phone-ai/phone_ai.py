@@ -50,6 +50,24 @@ EDIT_TTL_SECONDS = 2 * 3600
 
 LANGUAGES = {"ar": "Arabic", "en": "English", "fr": "French", "es": "Spanish", "ru": "Russian"}
 
+# Replies are in Arabic ONLY when the caller asks for it ("reply in Arabic", "رد علي بالعربي"), never just
+# because Whisper heard Arabic speech. The phrase is stripped before the brain sees it.
+ARABIC_REQUEST = re.compile(
+    r"\b(?:please\s+)?(?:reply|answer|respond|speak|talk)(?:\s+(?:to\s+)?(?:me|this))?\s+in\s+arabic\b(?:\s+please\b)?"
+    r"|(?:ردّ?|ردي|جاوب\S*|أجب\S*|اجب\S*|كلمني|تكلم)(?:\s+\S+)?\s+(?:بالعربي|بالعربيه|بالعربية|باللغة العربية)",
+    re.IGNORECASE,
+)
+
+
+def reply_language(text):
+    """Return (reply language, text without the request phrase)."""
+    if not ARABIC_REQUEST.search(text):
+        return "en", text
+    stripped = ARABIC_REQUEST.sub(" ", text)
+    stripped = re.sub(r"\s+([.,:;!?،؟])", r"\1", re.sub(r"\s{2,}", " ", stripped))
+    stripped = stripped.lstrip(" .,:;!?،؟").rstrip(" .,:;،")
+    return "ar", stripped
+
 
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
@@ -103,8 +121,9 @@ def ask_claude(call_id, text, lang="en"):
     return "كلود لا يستجيب. هل خدمة الربط تعمل؟" if ar else "Claude is not responding. Is the bridge service running?"
 
 
-def think(brain, text, lang, call_id):
-    """brain is the leading digit dialled: 1 = local model (not built yet, echoes), 2 = Claude."""
+def think(brain, text, lang, heard, call_id):
+    """brain is the leading digit dialled: 1 = local model (not built yet, echoes), 2 = Claude.
+    `lang` is the reply language (see reply_language); `heard` is what Whisper detected."""
     if brain == "2":
         return ask_claude(call_id, text, lang)
     if brain == "1" and lang == "ar":
@@ -112,8 +131,10 @@ def think(brain, text, lang, call_id):
     label = {"1": "Extension one, local model"}.get(brain, "Unknown extension")
     if not text:
         return f"{label}. I did not hear anything."
-    if lang != "en":
-        name = LANGUAGES.get(lang, lang)
+    if heard != "en":
+        name = LANGUAGES.get(heard, heard)
+        if heard == "ar":
+            return f"{label}. I heard Arabic. Say reply in Arabic to get the answer in Arabic."
         return f"{label}. I heard {name}, but spoken {name} replies are not set up yet."
     return f"{label}. You said: {text}"
 
@@ -231,11 +252,13 @@ def process(done_path):
         started = time.time()
         segments, info = whisper.transcribe(load_audio(wav_path), vad_filter=True, beam_size=5)
         text = " ".join(s.text.strip() for s in segments).strip()
-        log(f"{call_id}: brain={brain} lang={info.language} stt={time.time() - started:.1f}s text={text!r}")
-        reply = think(brain, text, info.language, call_id)
+        heard = info.language
+        lang, question = reply_language(text)
+        log(f"{call_id}: brain={brain} heard={heard} reply={lang} stt={time.time() - started:.1f}s text={text!r}")
+        reply = think(brain, question, lang, heard, call_id)
         confirm = brain == "2" and os.path.exists(f"{BRAIN_DIR}/{call_id}.edit")
-        log_entry(hung_up_at, brain, info.language, text, reply, "edit proposed, waiting for * on the ring-back" if confirm else "")
-        speak(reply, f"{REPLIES}/{call_id}.sln16", info.language)
+        log_entry(hung_up_at, brain, f"heard {heard}, reply {lang}", text, reply, "edit proposed, waiting for * on the ring-back" if confirm else "")
+        speak(reply, f"{REPLIES}/{call_id}.sln16", lang)
         queue_callback(call_id, confirm=confirm)
         log(f"{call_id}: call file queued ({time.time() - started:.1f}s total)")
     except Exception:
