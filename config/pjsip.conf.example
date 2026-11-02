@@ -41,3 +41,9 @@ minimum_expiration=60
 type=identify
 endpoint=100
 match=@ATA_IP@
+
+; Optional iPhone softphones (docs/channels/softphone.md). Each file exists only once render-config.sh
+; has written it, and #tryinclude skips a missing file quietly.
+#tryinclude pjsip_tls.conf
+#tryinclude pjsip_siperb.conf
+#tryinclude pjsip_groundwire.conf

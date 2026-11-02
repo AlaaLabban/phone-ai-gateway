@@ -2,6 +2,8 @@
 .env
 brain.env
 config/pjsip.conf
+config/pjsip_*.conf
+config/keys/
 
 # large or generated: fetched by the scripts in scripts/
 models/

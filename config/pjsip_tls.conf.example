@@ -1,0 +1,18 @@
+; Template: scripts/render-config.sh writes config/pjsip_tls.conf (git-ignored) when PUBLIC_IP is set in .env.
+; The TLS transport the iPhone softphones use. Only needed for the softphones; the handset stays on UDP.
+
+[transport-tls]
+type=transport
+protocol=tls
+bind=@PBX_IP@:5061
+method=tlsv1_2
+; Any certificate works for Siperb (it does not validate it); Groundwire and Acrobits' push servers do,
+; so use a real one for your domain.
+cert_file=/etc/asterisk/keys/sip.pem
+priv_key_file=/etc/asterisk/keys/sip.key
+local_net=@LAN_CIDR@
+; The literal public IP, not a hostname: with split-horizon DNS the name resolves to the LAN address on
+; the server itself, which would put the private address in the SDP and the audio would go nowhere.
+; If your provider changes the public IP, update it here (and in Siperb's allowed source, if you use it).
+external_signaling_address=@PUBLIC_IP@
+external_media_address=@PUBLIC_IP@

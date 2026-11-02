@@ -32,6 +32,10 @@ TTS_WAIT_SECONDS = 420     # Lahgtna runs ~3-4x slower than real time on this CP
 VOICE = "/models/piper/en_US-hfc_female-medium.onnx"
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 PHONE = os.environ.get("PHONE_CHANNEL", "PJSIP/100")
+APP_CHANNEL = os.environ.get("APP_CHANNEL", "PJSIP/101")                 # the iPhone app on Siperb
+GROUNDWIRE_CHANNEL = os.environ.get("GROUNDWIRE_CHANNEL", "PJSIP/102")   # the iPhone app on Groundwire
+# The origin in the .done marker decides which device rings back; anything unknown rings the landline.
+ORIGINS = {"siperb": APP_CHANNEL, "groundwire": GROUNDWIRE_CHANNEL}
 REPLY_TTL_SECONDS = 2 * 3600
 DEFAULT_DELAY = 5          # seconds, when no delay is dialled after a brain-3 recording
 MAX_DELAY = 24 * 3600
@@ -199,9 +203,9 @@ def speak(text, out_sln16, lang="en"):
     os.remove(tmp_wav)
 
 
-def queue_callback(call_id, fire_at=None, confirm=False):
+def queue_callback(call_id, fire_at=None, confirm=False, channel=PHONE):
     body = (
-        f"Channel: {PHONE}\n"
+        f"Channel: {channel}\n"
         'CallerID: "Assistant" <100>\n'
         "WaitTime: 45\nMaxRetries: 3\nRetryTime: 60\n"
         "Context: replies\nExtension: s\nPriority: 1\n"
@@ -217,7 +221,7 @@ def queue_callback(call_id, fire_at=None, confirm=False):
     os.rename(staged, f"{OUTGOING}/{call_id}.call")  # atomic: Asterisk never sees a half-written file
 
 
-def memo(call_id, wav_path, delay_text, hung_up_at):
+def memo(call_id, wav_path, delay_text, hung_up_at, channel=PHONE):
     """Brain 3: no STT, no brain. Play the recording back to the phone `delay` seconds after the hang-up."""
     if os.path.getsize(wav_path) < MIN_MEMO_BYTES:
         log(f"{call_id}: recording too short, ignored")
@@ -229,7 +233,7 @@ def memo(call_id, wav_path, delay_text, hung_up_at):
     reply = f"{REPLIES}/{call_id}.wav"
     os.replace(wav_path, reply)
     os.utime(reply, (fire_at, fire_at))  # the 2 h sweep then counts from the ring time, not from now
-    queue_callback(call_id, fire_at)
+    queue_callback(call_id, fire_at, channel=channel)
     log_entry(hung_up_at, "3", "-", f"(voice memo, {os.path.getsize(reply) // 16000} s, rings back in {delay} s)", "(recording played back as is)")
     log(f"{call_id}: memo, rings in {delay}s ({os.path.getsize(reply)} bytes)")
 
@@ -241,12 +245,14 @@ def process(done_path):
     hung_up_at = os.path.getmtime(done_path)
     with open(done_path) as f:
         marker_text = f.read().strip()
+    delay_text, _, origin = marker_text.partition("|")
+    channel = ORIGINS.get(origin.strip(), PHONE)
     os.remove(done_path)
     if not os.path.exists(wav_path):
         log(f"{call_id}: no recording, skipped")
         return
     if brain == "3":
-        memo(call_id, wav_path, marker_text, hung_up_at)
+        memo(call_id, wav_path, delay_text.strip(), hung_up_at, channel)
         return
     try:
         started = time.time()
@@ -254,18 +260,18 @@ def process(done_path):
         text = " ".join(s.text.strip() for s in segments).strip()
         heard = info.language
         lang, question = reply_language(text)
-        log(f"{call_id}: brain={brain} heard={heard} reply={lang} stt={time.time() - started:.1f}s text={text!r}")
+        log(f"{call_id}: brain={brain} to={channel} heard={heard} reply={lang} stt={time.time() - started:.1f}s text={text!r}")
         reply = think(brain, question, lang, heard, call_id)
         confirm = brain == "2" and os.path.exists(f"{BRAIN_DIR}/{call_id}.edit")
         log_entry(hung_up_at, brain, f"heard {heard}, reply {lang}", text, reply, "edit proposed, waiting for * on the ring-back" if confirm else "")
         speak(reply, f"{REPLIES}/{call_id}.sln16", lang)
-        queue_callback(call_id, confirm=confirm)
-        log(f"{call_id}: call file queued ({time.time() - started:.1f}s total)")
+        queue_callback(call_id, confirm=confirm, channel=channel)
+        log(f"{call_id}: call file queued to {channel} ({time.time() - started:.1f}s total)")
     except Exception:
         log(f"{call_id}: FAILED\n{traceback.format_exc()}")
         try:
             speak("Sorry, something went wrong while processing your message.", f"{REPLIES}/{call_id}.sln16")
-            queue_callback(call_id)
+            queue_callback(call_id, channel=channel)
         except Exception:
             log(f"{call_id}: could not even queue the error reply\n{traceback.format_exc()}")
     finally:

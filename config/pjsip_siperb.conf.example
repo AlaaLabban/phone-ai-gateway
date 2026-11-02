@@ -1,0 +1,36 @@
+; Template: rendered to config/pjsip_siperb.conf (git-ignored, mode 600) when SIPERB_PASSWORD is set in .env.
+; iPhone softphone through Siperb, using an "Outbound Registration" connection: Siperb's SBC connects TO
+; this Asterisk over TLS and registers as extension 101 on the app's behalf. Siperb's free app handles
+; Apple's VoIP push, so the ring-back rings the iPhone even when the app is closed.
+
+[101]
+type=endpoint
+transport=transport-tls
+context=from-siperb
+disallow=all
+allow=opus,ulaw,alaw
+; Siperb relays the media: its leg to the app is DTLS-SRTP, but towards the PBX it offers plain RTP/AVP
+; (no crypto, no ICE) from its SBC. webrtc=yes here makes every RTP send fail, so keep these as they are.
+media_encryption=no
+ice_support=no
+use_avpf=no
+rtcp_mux=no
+auth=101-auth
+aors=101
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+callerid=Mobile <101>
+
+[101-auth]
+type=auth
+auth_type=userpass
+username=101
+password=@SIPERB_PASSWORD@
+
+[101]
+type=aor
+max_contacts=1
+remove_existing=yes
+qualify_frequency=60

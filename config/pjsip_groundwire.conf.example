@@ -1,0 +1,34 @@
+; Template: rendered to config/pjsip_groundwire.conf (git-ignored, mode 600) when GROUNDWIRE_PASSWORD is set.
+; iPhone softphone through Groundwire (Acrobits): extension 102. Only call set-up goes through a third party
+; (Acrobits' SIPIS push servers, which register on the app's behalf while it is in the background); the
+; audio flows straight between the iPhone and this Asterisk as SRTP. Needs a certificate the app trusts.
+
+[102]
+type=endpoint
+transport=transport-tls
+context=from-groundwire
+disallow=all
+allow=opus,ulaw,alaw
+dtmf_mode=rfc4733
+media_encryption=sdes
+media_encryption_optimistic=no
+ice_support=yes
+direct_media=no
+rtp_symmetric=yes
+force_rport=yes
+rewrite_contact=yes
+auth=102-auth
+aors=102
+callerid=Groundwire <102>
+
+[102-auth]
+type=auth
+auth_type=userpass
+username=102
+password=@GROUNDWIRE_PASSWORD@
+
+[102]
+type=aor
+max_contacts=1
+remove_existing=yes
+qualify_frequency=60

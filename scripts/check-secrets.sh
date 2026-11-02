@@ -28,7 +28,7 @@ patterns=(
 regex=$(IFS='|'; echo "${patterns[*]}")
 
 hits=$(stream | grep -E "$regex" \
-  | grep -vE 'check-secrets:allow|you@example\.com|CHANGE_ME|@(PBX_IP|LAN_CIDR|ATA_IP|SIP_PASSWORD)@|noreply\.github\.com|00:11:22:33:44:55' || true)   # the last one is the placeholder in stock Asterisk samples
+  | grep -vE 'check-secrets:allow|you@example\.com|CHANGE_ME|@[A-Z0-9_]+@|noreply\.github\.com|00:11:22:33:44:55' || true)   # the last one is the placeholder in stock Asterisk samples
 if [ -n "$hits" ]; then
   echo "check-secrets: possible secret or private detail found:" >&2
   echo "$hits" | cut -c1-160 >&2
