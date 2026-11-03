@@ -1,0 +1,13 @@
+[Unit]
+Description=Copy Traefik's Let's Encrypt certificate into Asterisk's SIP TLS transport
+After=docker.service
+
+[Service]
+# Replace @USER@, @INSTALL_DIR@ and the two settings, then copy to /etc/systemd/system/.
+# The user needs read access to acme.json and permission to run docker.
+Type=oneshot
+User=@USER@
+Environment=ACME_JSON=/path/to/traefik/acme.json
+Environment=CERT_DOMAIN=example.com
+Environment=KEYS_DIR=@INSTALL_DIR@/config/keys
+ExecStart=/usr/bin/python3 @INSTALL_DIR@/scripts/tls_sync.py

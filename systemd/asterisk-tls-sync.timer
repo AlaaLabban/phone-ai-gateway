@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily check for a renewed SIP TLS certificate
+
+[Timer]
+OnCalendar=*-*-* 04:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

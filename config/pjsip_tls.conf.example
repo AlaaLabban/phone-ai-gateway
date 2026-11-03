@@ -7,7 +7,7 @@ protocol=tls
 bind=@PBX_IP@:5061
 method=tlsv1_2
 ; Any certificate works for Siperb (it does not validate it); Groundwire and Acrobits' push servers do,
-; so use a real one for your domain.
+; so use a real one for your domain. scripts/tls_sync.py copies one from Traefik and keeps it fresh.
 cert_file=/etc/asterisk/keys/sip.pem
 priv_key_file=/etc/asterisk/keys/sip.key
 local_net=@LAN_CIDR@

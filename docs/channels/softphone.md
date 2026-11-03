@@ -37,7 +37,7 @@ The media path is iPhone ↔ Siperb's SBC ↔ your Asterisk, so every packet tak
 Acrobits' Groundwire sends call set-up through Acrobits' SIPIS push servers (they register on the app's behalf while it is in the background), but **the audio flows straight** between the iPhone and your Asterisk, as SRTP. That removes Siperb's detour.
 
 1. In `.env`, set `GROUNDWIRE_PASSWORD` (and `PUBLIC_IP`), re-run `scripts/render-config.sh`.
-2. Groundwire and SIPIS check the TLS certificate, so serve a real one for your domain at `config/keys/sip.pem` and `sip.key`.
+2. Groundwire and SIPIS check the TLS certificate, so serve a real one for your domain at `config/keys/sip.pem` and `sip.key`. If Traefik already renews one, `scripts/tls_sync.py` (with `systemd/asterisk-tls-sync.timer`) copies it there daily and restarts Asterisk when it changes and no calls are up.
 3. On the router, forward TCP 5061 and the RTP range (UDP 10000–10100) to the server. The phone's address changes on mobile data, so the forward cannot be locked to one source.
 4. In Groundwire: username and auth user `102`, domain `<your domain>:5061`, transport **TLS**, SRTP on, push on.
 5. Test on home Wi-Fi first, then on mobile data: `600`, then `2`.
