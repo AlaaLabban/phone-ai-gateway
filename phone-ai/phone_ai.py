@@ -26,7 +26,7 @@ REPLIES = f"{SPOOL}/replies"
 OUTGOING = f"{SPOOL}/outgoing"
 STAGING = f"{SPOOL}/callfiles-tmp"
 BRAIN_DIR = f"{SPOOL}/brain"
-BRAIN_WAIT_SECONDS = 120
+BRAIN_WAIT_SECONDS = 360   # remote chats may run tools; phone_chat gives up at 240 s plus start-up
 TTS_DIR = f"{SPOOL}/tts"
 TTS_WAIT_SECONDS = 420     # Lahgtna runs ~3-4x slower than real time on this CPU: a 30 s answer needs ~2 min
 VOICE = "/models/piper/en_US-hfc_female-medium.onnx"
@@ -101,7 +101,7 @@ def log_entry(when, brain, lang, prompt, reply, flag=""):
         log(f"phone log write failed\n{traceback.format_exc()}")
 
 
-def ask_claude(call_id, text, lang="en"):
+def ask_claude(call_id, text, lang="en", channel=PHONE):
     """Brain 2: hand the transcript to the host-side claude-brain service (it holds the Claude login)
     through a file pair in BRAIN_DIR, and wait for its answer. `lang` tells it which language to answer in."""
     ar = lang == "ar"
@@ -110,7 +110,7 @@ def ask_claude(call_id, text, lang="en"):
     os.makedirs(BRAIN_DIR, exist_ok=True)
     question, answer = f"{BRAIN_DIR}/{call_id}.q", f"{BRAIN_DIR}/{call_id}.a"
     with open(f"{question}.tmp", "w") as f:
-        json.dump({"text": text, "lang": lang}, f)
+        json.dump({"text": text, "lang": lang, "channel": channel}, f)
     os.rename(f"{question}.tmp", question)
     deadline = time.time() + BRAIN_WAIT_SECONDS
     while time.time() < deadline:
@@ -125,11 +125,11 @@ def ask_claude(call_id, text, lang="en"):
     return "كلود لا يستجيب. هل خدمة الربط تعمل؟" if ar else "Claude is not responding. Is the bridge service running?"
 
 
-def think(brain, text, lang, heard, call_id):
+def think(brain, text, lang, heard, call_id, channel=PHONE):
     """brain is the leading digit dialled: 1 = local model (not built yet, echoes), 2 = Claude.
     `lang` is the reply language (see reply_language); `heard` is what Whisper detected."""
     if brain == "2":
-        return ask_claude(call_id, text, lang)
+        return ask_claude(call_id, text, lang, channel)
     if brain == "1" and lang == "ar":
         return f"التحويلة واحد، النموذج المحلي. قلت: {text}" if text else "التحويلة واحد. لم أسمع شيئاً."
     label = {"1": "Extension one, local model"}.get(brain, "Unknown extension")
@@ -211,8 +211,8 @@ def queue_callback(call_id, fire_at=None, confirm=False, channel=PHONE):
         "Context: replies\nExtension: s\nPriority: 1\n"
         f"Setvar: REPLY={REPLIES}/{call_id}\n"
     )
-    if confirm:
-        body += f"Setvar: CONFIRM={call_id}\n"  # the dialplan then waits for * after the reply
+    if confirm:   # True = confirm under this call's id; a string = that confirmation id
+        body += f"Setvar: CONFIRM={call_id if confirm is True else confirm}\n"  # the dialplan then waits for *
     staged = f"{STAGING}/{call_id}.call"
     with open(staged, "w") as f:
         f.write(body)
@@ -261,9 +261,14 @@ def process(done_path):
         heard = info.language
         lang, question = reply_language(text)
         log(f"{call_id}: brain={brain} to={channel} heard={heard} reply={lang} stt={time.time() - started:.1f}s text={text!r}")
-        reply = think(brain, question, lang, heard, call_id)
+        reply = think(brain, question, lang, heard, call_id, channel)
         confirm = brain == "2" and os.path.exists(f"{BRAIN_DIR}/{call_id}.edit")
-        log_entry(hung_up_at, brain, f"heard {heard}, reply {lang}", text, reply, "edit proposed, waiting for * on the ring-back" if confirm else "")
+        approve = f"{BRAIN_DIR}/{call_id}.approve"   # a phone chat wants a * for an action (claude_brain.py)
+        if brain == "2" and os.path.exists(approve):
+            with open(approve) as f:
+                confirm = f.read().strip() or True
+            os.remove(approve)
+        log_entry(hung_up_at, brain, f"heard {heard}, reply {lang}", text, reply, "waiting for * on the ring-back" if confirm else "")
         speak(reply, f"{REPLIES}/{call_id}.sln16", lang)
         queue_callback(call_id, confirm=confirm, channel=channel)
         log(f"{call_id}: call file queued to {channel} ({time.time() - started:.1f}s total)")
@@ -276,6 +281,27 @@ def process(done_path):
             log(f"{call_id}: could not even queue the error reply\n{traceback.format_exc()}")
     finally:
         os.remove(wav_path)  # voice recordings are not kept
+
+
+def say(say_path):
+    """A message the Claude bridge wants to phone in on its own (an approval request or a late answer):
+    speak it and ring the device the original call came from."""
+    say_id = os.path.basename(say_path)[: -len(".say")]
+    try:
+        with open(say_path) as f:
+            msg = json.load(f)
+    finally:
+        os.remove(say_path)
+    channel = msg.get("channel") or PHONE
+    lang = msg.get("lang", "en")
+    try:
+        speak(msg.get("text", ""), f"{REPLIES}/{say_id}.sln16", lang)
+        queue_callback(say_id, confirm=msg.get("confirm") or False, channel=channel)
+        log_entry(time.time(), "2", lang, "(follow-up call from Claude)", msg.get("text", ""),
+                  "waiting for * on the ring-back" if msg.get("confirm") else "")
+        log(f"{say_id}: follow-up call queued to {channel}")
+    except Exception:
+        log(f"{say_id}: follow-up FAILED\n{traceback.format_exc()}")
 
 
 def sweep_replies():
@@ -300,6 +326,8 @@ if __name__ == "__main__":
     while True:
         for done in sorted(glob.glob(f"{INBOX}/*.done")):
             process(done)
+        for pending in sorted(glob.glob(f"{BRAIN_DIR}/*.say")):
+            say(pending)
         if time.time() - last_sweep > 600:
             sweep_replies()
             last_sweep = time.time()
