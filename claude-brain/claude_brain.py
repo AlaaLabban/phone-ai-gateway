@@ -219,16 +219,23 @@ class PhoneTurn:
     def ask_star(self, request):
         """Ring the owner about one action and wait for *. True only when * was pressed."""
         confirm = f"{self.call_id}-ok{self.count + 1}"
+        telegram = self.channel == "telegram"   # Telegram shows Allow / Refuse buttons instead of a ring-back
         if self.lang == "ar":
-            text = f"كلود يريد {describe(request, 'ar')}. اضغط النجمة للموافقة، أو أغلق السماعة للرفض."
+            how = "اختر سماح أو رفض." if telegram else "اضغط النجمة للموافقة، أو أغلق السماعة للرفض."
+            text = f"كلود يريد {describe(request, 'ar')}. {how}"
         else:
-            text = f"Claude wants to {describe(request, 'en')}. Press star to allow it, or hang up to refuse."
+            how = "Tap Allow or Refuse." if telegram else "Press star to allow it, or hang up to refuse."
+            text = f"Claude wants to {describe(request, 'en')}. {how}"
         call_file = f"{OUTGOING_DIR}/{self.say(text, confirm)}.call"
         ok, seen, deadline = f"{CONFIRM_DIR}/{confirm}.ok", False, time.time() + APPROVAL_WAIT
+        refused = f"{CONFIRM_DIR}/{confirm}.no"   # only the Telegram Refuse button writes this
         while time.time() < deadline:
             if os.path.exists(ok):
                 os.remove(ok)
                 return True
+            if os.path.exists(refused):
+                os.remove(refused)
+                return False
             if os.path.exists(call_file):
                 seen = True
             elif seen:            # the call is over (answered or given up) and no * came: give it a moment, then refuse

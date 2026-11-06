@@ -1,0 +1,18 @@
+[Unit]
+Description=Phone assistant Telegram bot (voice notes to brain 2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Replace @USER@ and @INSTALL_DIR@, then copy to /etc/systemd/system/phone-bot.service.
+# The settings live in /etc/phone-ai-gateway/bot.env (see telegram/bot.env.example).
+User=@USER@
+EnvironmentFile=/etc/phone-ai-gateway/bot.env
+ExecStart=/usr/bin/python3 -u @INSTALL_DIR@/telegram/phone_bot.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

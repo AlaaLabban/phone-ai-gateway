@@ -1,6 +1,7 @@
 # secrets and per-machine settings
 .env
 brain.env
+bot.env
 config/pjsip.conf
 config/pjsip_*.conf
 config/keys/

@@ -2,6 +2,8 @@
 
 Watches INBOX for `<id>.done` markers written by Asterisk's `h` extension, transcribes
 `<id>.wav`, builds a reply, speaks it, and queues an Asterisk call file that rings the phone.
+Messages from the Telegram bot (origin `telegram`: a voice note `<id>.ogg` or typed `<id>.txt`) take the same
+path, but the answer goes back as a voice note through TELEGRAM_OUT instead of a ring-back.
 English replies are spoken by Piper in this process; Arabic replies are spoken by the separate
 `phone-tts` container (Lahgtna, Saudi dialect) through a file pair in TTS_DIR.
 The brain is an echo placeholder until a real model exists (see think()).
@@ -34,8 +36,10 @@ WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "small")
 PHONE = os.environ.get("PHONE_CHANNEL", "PJSIP/100")
 APP_CHANNEL = os.environ.get("APP_CHANNEL", "PJSIP/101")                 # the iPhone app on Siperb
 GROUNDWIRE_CHANNEL = os.environ.get("GROUNDWIRE_CHANNEL", "PJSIP/102")   # the iPhone app on Groundwire
-# The origin in the .done marker decides which device rings back; anything unknown rings the landline.
-ORIGINS = {"siperb": APP_CHANNEL, "groundwire": GROUNDWIRE_CHANNEL}
+TELEGRAM = "telegram"      # not a phone channel: the reply goes to TELEGRAM_OUT for the phone-bot service to send
+TELEGRAM_OUT = f"{SPOOL}/telegram"
+# The origin in the .done marker decides where the answer goes; anything unknown rings the landline.
+ORIGINS = {"siperb": APP_CHANNEL, "groundwire": GROUNDWIRE_CHANNEL, "telegram": TELEGRAM}
 REPLY_TTL_SECONDS = 2 * 3600
 DEFAULT_DELAY = 5          # seconds, when no delay is dialled after a brain-3 recording
 MAX_DELAY = 24 * 3600
@@ -221,6 +225,41 @@ def queue_callback(call_id, fire_at=None, confirm=False, channel=PHONE):
     os.rename(staged, f"{OUTGOING}/{call_id}.call")  # atomic: Asterisk never sees a half-written file
 
 
+def queue_telegram(call_id, text, sln16_path, lang="en", confirm=False):
+    """Telegram origin: no ring-back. Encode the spoken reply as Ogg/Opus (Telegram's voice-note format)
+    and leave it with the reply text in TELEGRAM_OUT; the host phone-bot service sends both."""
+    os.makedirs(TELEGRAM_OUT, exist_ok=True)
+    ogg = f"{TELEGRAM_OUT}/{call_id}.ogg"
+    with av.open(f"{ogg}.tmp", "w", format="ogg") as out:
+        stream = out.add_stream("libopus", rate=16000, layout="mono")
+        stream.bit_rate = 32000
+        pcm = np.fromfile(sln16_path, dtype=np.int16)
+        for start in range(0, len(pcm), 16000):
+            frame = av.AudioFrame.from_ndarray(pcm[start:start + 16000].reshape(1, -1), format="s16", layout="mono")
+            frame.sample_rate = 16000
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+    os.rename(f"{ogg}.tmp", ogg)
+    os.remove(sln16_path)
+    meta = {"text": text, "lang": lang, "voice": os.path.basename(ogg),
+            "confirm": (call_id if confirm is True else confirm) or None}
+    with open(f"{TELEGRAM_OUT}/{call_id}.json.tmp", "w") as f:
+        json.dump(meta, f, ensure_ascii=False)
+    os.rename(f"{TELEGRAM_OUT}/{call_id}.json.tmp", f"{TELEGRAM_OUT}/{call_id}.json")  # the bot waits for this file
+
+
+def deliver(call_id, text, lang="en", confirm=False, channel=PHONE):
+    """Speak `text` and send it back the way the message came in: a ring-back call, or a Telegram voice note."""
+    sln16 = f"{REPLIES}/{call_id}.sln16"
+    speak(text, sln16, lang)
+    if channel == TELEGRAM:
+        queue_telegram(call_id, text, sln16, lang, confirm)
+    else:
+        queue_callback(call_id, confirm=confirm, channel=channel)
+
+
 def memo(call_id, wav_path, delay_text, hung_up_at, channel=PHONE):
     """Brain 3: no STT, no brain. Play the recording back to the phone `delay` seconds after the hang-up."""
     if os.path.getsize(wav_path) < MIN_MEMO_BYTES:
@@ -241,24 +280,31 @@ def memo(call_id, wav_path, delay_text, hung_up_at, channel=PHONE):
 def process(done_path):
     call_id = os.path.basename(done_path)[: -len(".done")]
     brain = call_id.rsplit("-b", 1)[-1] if "-b" in call_id else "?"
-    wav_path = f"{INBOX}/{call_id}.wav"
     hung_up_at = os.path.getmtime(done_path)
     with open(done_path) as f:
         marker_text = f.read().strip()
     delay_text, _, origin = marker_text.partition("|")
     channel = ORIGINS.get(origin.strip(), PHONE)
     os.remove(done_path)
-    if not os.path.exists(wav_path):
+    # Asterisk records <id>.wav; the Telegram bot leaves a voice note as <id>.ogg or a typed message as <id>.txt.
+    found = [p for p in (f"{INBOX}/{call_id}.{ext}" for ext in ("wav", "ogg", "txt")) if os.path.exists(p)]
+    if not found:
         log(f"{call_id}: no recording, skipped")
         return
+    wav_path = found[0]
     if brain == "3":
         memo(call_id, wav_path, delay_text.strip(), hung_up_at, channel)
         return
     try:
         started = time.time()
-        segments, info = whisper.transcribe(load_audio(wav_path), vad_filter=True, beam_size=5)
-        text = " ".join(s.text.strip() for s in segments).strip()
-        heard = info.language
+        if wav_path.endswith(".txt"):
+            with open(wav_path) as f:
+                text = f.read().strip()
+            heard = "ar" if re.search(r"[؀-ۿ]", text) else "en"
+        else:
+            segments, info = whisper.transcribe(load_audio(wav_path), vad_filter=True, beam_size=5)
+            text = " ".join(s.text.strip() for s in segments).strip()
+            heard = info.language
         lang, question = reply_language(text)
         log(f"{call_id}: brain={brain} to={channel} heard={heard} reply={lang} stt={time.time() - started:.1f}s text={text!r}")
         reply = think(brain, question, lang, heard, call_id, channel)
@@ -269,18 +315,16 @@ def process(done_path):
                 confirm = f.read().strip() or True
             os.remove(approve)
         log_entry(hung_up_at, brain, f"heard {heard}, reply {lang}", text, reply, "waiting for * on the ring-back" if confirm else "")
-        speak(reply, f"{REPLIES}/{call_id}.sln16", lang)
-        queue_callback(call_id, confirm=confirm, channel=channel)
-        log(f"{call_id}: call file queued to {channel} ({time.time() - started:.1f}s total)")
+        deliver(call_id, reply, lang, confirm, channel)
+        log(f"{call_id}: reply queued to {channel} ({time.time() - started:.1f}s total)")
     except Exception:
         log(f"{call_id}: FAILED\n{traceback.format_exc()}")
         try:
-            speak("Sorry, something went wrong while processing your message.", f"{REPLIES}/{call_id}.sln16")
-            queue_callback(call_id, channel=channel)
+            deliver(call_id, "Sorry, something went wrong while processing your message.", channel=channel)
         except Exception:
             log(f"{call_id}: could not even queue the error reply\n{traceback.format_exc()}")
     finally:
-        os.remove(wav_path)  # voice recordings are not kept
+        os.remove(wav_path)  # voice recordings (and typed Telegram messages) are not kept
 
 
 def say(say_path):
@@ -293,11 +337,9 @@ def say(say_path):
     finally:
         os.remove(say_path)
     channel = msg.get("channel") or PHONE
-    lang = msg.get("lang", "en")
     try:
-        speak(msg.get("text", ""), f"{REPLIES}/{say_id}.sln16", lang)
-        queue_callback(say_id, confirm=msg.get("confirm") or False, channel=channel)
-        log_entry(time.time(), "2", lang, "(follow-up call from Claude)", msg.get("text", ""),
+        deliver(say_id, msg.get("text", ""), msg.get("lang", "en"), msg.get("confirm") or False, channel)
+        log_entry(time.time(), "2", msg.get("lang", "en"), "(follow-up call from Claude)", msg.get("text", ""),
                   "waiting for * on the ring-back" if msg.get("confirm") else "")
         log(f"{say_id}: follow-up call queued to {channel}")
     except Exception:
@@ -310,7 +352,8 @@ def sweep_replies():
         if os.path.getmtime(path) < time.time() - EDIT_TTL_SECONDS:
             os.remove(path)  # an edit nobody confirmed is simply dropped
     for path in (glob.glob(f"{REPLIES}/*.sln16") + glob.glob(f"{REPLIES}/*.wav")
-                 + glob.glob(f"{TTS_DIR}/*.wav") + glob.glob(f"{TTS_DIR}/*.err")):
+                 + glob.glob(f"{TTS_DIR}/*.wav") + glob.glob(f"{TTS_DIR}/*.err")
+                 + glob.glob(f"{TELEGRAM_OUT}/*.ogg") + glob.glob(f"{TELEGRAM_OUT}/*.json")):
         if os.path.getmtime(path) < cutoff:
             os.remove(path)
 
