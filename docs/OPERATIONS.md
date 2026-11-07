@@ -17,6 +17,7 @@
    - log the **bridge's own** Claude config in once, as the service user: `CLAUDE_CONFIG_DIR=~/.claude-phone claude auth login`;
    - fill in `claude-brain/phone-claude.service`, copy it to `/etc/systemd/system/`, then `systemctl enable --now phone-claude`.
 6. Dial `600` (echo test), then `2` and ask something.
+7. Optional: Claude Code chats for digit 2 ([CLAUDE-CHATS.md](CLAUDE-CHATS.md)), the iPhone softphones ([channels/softphone.md](channels/softphone.md)) and the Telegram bot ([channels/telegram.md](channels/telegram.md)).
 
 ## Things worth knowing
 
@@ -25,5 +26,6 @@
 - **Updates.** The compose file marks every container `com.centurylinklabs.watchtower.enable=false`, so an image auto-updater leaves them alone. Update them deliberately.
 - **Retention.** Recordings are deleted after processing; reply audio is swept after two hours.
 - **Disk.** The images are about 1 GB and the models about 4 GB.
+- **Call quality.** Every app call and ring-back logs one `RTCP` line (codec, loss, jitter, round-trip time) to `log/messages.log`: `grep RTCP log/messages.log`.
 - **If answers stop.** Check, in this order: is `phone-claude` running (`systemctl status phone-claude`); does `claude auth status` (with the bridge's config directory) show the expected account; is the daily cap spent; do `docker logs phone-ai` and `docker logs phone-tts` show a failure.
 - **Never set `ANTHROPIC_API_KEY`** in the bridge's environment. Claude Code would then bill the API instead of the subscription.

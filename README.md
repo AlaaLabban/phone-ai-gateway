@@ -1,14 +1,15 @@
 # phone-ai-gateway
 
-Reach your local AI, and Claude, from an old landline phone. Pick up, ask a question, **hang up**. A few seconds later the phone rings back and a voice reads you the answer. It can also look things up in your own notes folder. An iPhone softphone, WhatsApp and Telegram are planned as further ways in to the same AI.
+Reach your local AI, and Claude, from an old landline phone. Pick up, ask a question, **hang up**. A few seconds later the phone rings back and a voice reads you the answer. It can also look things up in your own notes folder. The same AI can be reached from an iPhone softphone, which gets the ring-back as a real call, and from Telegram voice notes; WhatsApp is planned.
 
 It is *voicemail in, ring-back out*, not a live call. That lets a slow, careful model answer instead of a fast, shallow one, and keeps speech-to-text and text-to-speech on your own hardware.
 
 ```
-handset -> analog adapter (SIP) -> Asterisk -> faster-whisper -> brain -> Piper / Lahgtna -> Asterisk rings the phone
-                                                                  |
-                                         1  local model (planned) |  2  Claude via `claude -p`, can read your notes
-                                         3  voice memo (no AI)    |
+handset -> analog adapter (SIP) -+
+iPhone softphone (SIP over TLS) -+-> Asterisk -> faster-whisper -> brain -> Piper / Lahgtna -> rings back the device that called
+Telegram voice note -------------+                                   |                       -> or a voice note back in Telegram
+                                         1  local model (planned)    |  2  Claude: one-shot `claude -p`, or Claude Code chats
+                                         3  voice memo (no AI)       |     that also show up in the Claude app
 ```
 
 ## What works today
@@ -18,13 +19,17 @@ handset -> analog adapter (SIP) -> Asterisk -> faster-whisper -> brain -> Piper 
 | Handset, HT801 adapter, Asterisk in Docker | Built, tested with a real handset |
 | Voicemail in, ring-back out with local Whisper and Piper | Built, tested with a real handset |
 | Extension 2: Claude through `claude -p`, with a daily cap | Built, tested with a real handset |
+| Extension 2 as Claude Code chats visible in the Claude app, `*` to approve each action ([docs](docs/CLAUDE-CHATS.md)) | Built, self-tested |
 | Extension 3: voice memo that rings back after a delay you dial | Built, self-tested |
-| Arabic replies in a Saudi-dialect voice (offline container) | Built, first real call worked |
+| Arabic replies in a Saudi-dialect voice (offline container), only when the caller asks for them | Built, first real call worked |
 | Answering from a notes folder | Built, self-tested |
 | Saving a note with `*` on the ring-back, call log | Built, self-tested; `*` on a real handset not yet tried |
+| iPhone softphone via Siperb, ring-back to the iPhone ([docs](docs/channels/softphone.md)) | Built, tested from the iPhone |
+| iPhone softphone via Groundwire, direct audio | Configured, not yet tested |
+| Telegram voice notes in, voice notes out ([docs](docs/channels/telegram.md)) | Built, self-tested; not yet run against Telegram |
 | Extension 1: local model | Planned |
 | "Answer via speaker" | Planned |
-| iPhone softphone, WhatsApp, Telegram | Planned, sketches in [docs/channels/](docs/channels/) |
+| WhatsApp | Planned, sketch in [docs/channels/whatsapp.md](docs/channels/whatsapp.md) |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the order of work.
 
@@ -43,24 +48,26 @@ scripts/fetch-lahgtna.sh        # optional: Arabic voice
 docker compose up -d --build
 ```
 
-The full order, including the Claude bridge service, is in [docs/OPERATIONS.md](docs/OPERATIONS.md). If something is silent or never registers, start with [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). To let the AI read your notes, see [docs/NOTES-ACCESS.md](docs/NOTES-ACCESS.md).
+The full order, including the Claude bridge service, is in [docs/OPERATIONS.md](docs/OPERATIONS.md). The iPhone softphones and the Telegram bot are optional extras, each with its own page in [docs/channels/](docs/channels/). If something is silent or never registers, start with [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). To let the AI read your notes, see [docs/NOTES-ACCESS.md](docs/NOTES-ACCESS.md).
 
 ## Layout
 
 ```
-config/            Asterisk config (pjsip.conf is rendered from the .example)
-phone-ai/          recording -> Whisper -> brain -> Piper -> ring-back call file
+config/            Asterisk config (the pjsip_*.conf files are rendered from their .example templates)
+phone-ai/          recording or voice note -> Whisper -> brain -> Piper -> ring-back call file or Telegram voice note
 phone-tts/         offline Arabic voice container
-claude-brain/      host-side bridge to the `claude -p` CLI, plus its systemd unit
-scripts/           config rendering, model fetching, a pre-commit check for stray secrets
-docs/              design, hardware, operations, notes access, roadmap, channel sketches
+claude-brain/      host-side bridge to Claude: one-shot `claude -p` or Remote Control chats, hooks, systemd unit
+telegram/          the Telegram bot and its systemd unit
+systemd/           timer that keeps the SIP TLS certificate fresh
+scripts/           config rendering, model fetching, TLS certificate sync, a pre-commit check for stray secrets
+docs/              design, hardware, operations, notes access, Claude chats, roadmap, channels
 ```
 
 The pieces communicate through files in a spool folder, written atomically, so each can be restarted on its own. That `<id>.q` in, `<id>.a` out contract is also how another AI agent can be plugged in as a brain.
 
 ## Keeping your own setup private
 
-Your addresses, SIP secret, Claude login and notes never belong in the repository: they live in `.env`, `brain.env` and the folders git ignores. Run `git config core.hooksPath .githooks` once so `scripts/check-secrets.sh` checks every commit.
+Your addresses, SIP secrets, bot token, Claude login and notes never belong in the repository: they live in `.env`, `brain.env`, `bot.env` and the folders git ignores. Run `git config core.hooksPath .githooks` once so `scripts/check-secrets.sh` checks every commit.
 
 ## License
 

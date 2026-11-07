@@ -22,6 +22,8 @@ English replies use Piper in the worker. Arabic needed its own audition, because
 
 The voice runs in its own container, `phone-tts`, with `network_mode: none`, so it cannot reach the network at all. It watches a spool directory for `<id>.t` (JSON text) and answers with `<id>.wav` (24 kHz) or `<id>.err`. The model cache is copied in ahead of time and `HF_HUB_OFFLINE=1` is set, so nothing is downloaded at run time (`scripts/fetch-lahgtna.sh` does the one-time fetch).
 
+The voice is used only when the caller asks for an Arabic answer ("reply in Arabic", "رد علي بالعربي"); otherwise the reply is English even if the question was spoken in Arabic. The phrase is stripped before the question reaches the model.
+
 Expect roughly 40 to 60 s from hanging up to the ring for an Arabic answer, against about 10 s for English.
 
 The Arabic answers are serial: the worker blocks on the voice, so a second call waits behind the first.

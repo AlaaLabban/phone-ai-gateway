@@ -6,19 +6,20 @@ Nothing below exists yet. The built features are in the status table of the [REA
 
 - **Digit 1, a local model.** A fully local brain on the server. It needs a local LLM first; on a CPU-only box a 7 to 8 B model gives a few tokens per second, and adding memory bandwidth helps the most.
 - **"Answer via speaker".** Play the reply on the server's own speaker instead of ringing. It needs a keypad fallback, because Whisper can mishear the phrase, and the player has to run on the host, not in the Asterisk container.
-- **Arabic on request.** Reply in Arabic only when the spoken prompt asks for it ("reply in Arabic"), otherwise in English even if the question was Arabic. Today the pipeline follows the language Whisper detects.
 - **Optional PIN.** A keypad PIN that unlocks a stricter notes tier, for households where the phone is shared.
-- A real-handset test of the `*` confirmation for saving notes.
+- Real-handset tests of the `*` confirmations: saving a note, and approving an action in a Claude chat.
+- Groundwire tested from Wi-Fi and from mobile data, with push.
+- The Telegram bot run against Telegram itself.
 
 ## 2. More ways to reach the same AI
 
-The phone is the first channel. The next ones talk to the same bridge, so a new channel is an adapter, not a rewrite:
+Every channel talks to the same pipeline, so a new one is an adapter, not a rewrite: it drops a recording or text plus a `.done` marker naming its origin, and `deliver()` sends the answer back the same way.
 
-| Channel | Design |
+| Channel | Status |
 |---|---|
-| iPhone softphone | [channels/softphone.md](channels/softphone.md) |
-| WhatsApp | [channels/whatsapp.md](channels/whatsapp.md) |
-| Telegram | [channels/telegram.md](channels/telegram.md) |
+| iPhone softphone | Siperb built; Groundwire configured ([channels/softphone.md](channels/softphone.md)) |
+| Telegram | Built ([channels/telegram.md](channels/telegram.md)) |
+| WhatsApp | Planned ([channels/whatsapp.md](channels/whatsapp.md)) |
 
 Other ideas: a local web page, a Matrix or Signal bridge, and an MCP server so other agents can call the notes lookup directly.
 
