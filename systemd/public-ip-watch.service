@@ -1,0 +1,13 @@
+[Unit]
+Description=Public IP watch for the softphones (Asterisk + Siperb allowed source)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+# Replace @USER@ and @INSTALL_DIR@, then copy to /etc/systemd/system/. Optional: NTFY_URL, NTFY_TOPIC,
+# NTFY_TOKEN for alerts. The user needs permission to run docker.
+Type=oneshot
+User=@USER@
+StateDirectory=public-ip-watch
+Environment=CHECKOUT=@INSTALL_DIR@
+ExecStart=/usr/bin/python3 @INSTALL_DIR@/scripts/public_ip_watch.py

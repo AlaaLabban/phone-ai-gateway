@@ -2,6 +2,7 @@
 .env
 brain.env
 bot.env
+siperb-api.env
 config/pjsip.conf
 config/pjsip_*.conf
 config/keys/
