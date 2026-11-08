@@ -30,6 +30,7 @@ Telegram voice note -------------+                                   |          
 | Extension 1: local model | Planned |
 | "Answer via speaker" | Planned |
 | WhatsApp | Planned, sketch in [docs/channels/whatsapp.md](docs/channels/whatsapp.md) |
+| Missed-day call for [health-tracker](https://github.com/AlaaLabban/health-tracker): every phone rings when yesterday's log is empty | Built, a real reminder call was answered |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the order of work.
 
@@ -64,6 +65,10 @@ docs/              design, hardware, operations, notes access, Claude chats, roa
 ```
 
 The pieces communicate through files in a spool folder, written atomically, so each can be restarted on its own. That `<id>.q` in, `<id>.a` out contract is also how another AI agent can be plugged in as a brain.
+
+## Related
+
+[health-tracker](https://github.com/AlaaLabban/health-tracker) is a self-hosted daily health log on Telegram. When a day goes unlogged, it uses this Asterisk to ring every phone at once (the `[tracker-ring]` and `[tracker-missed]` contexts in `config/extensions.conf`).
 
 ## Keeping your own setup private
 
