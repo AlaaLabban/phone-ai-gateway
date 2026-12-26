@@ -17,7 +17,7 @@
    - log the **bridge's own** Claude config in once, as the service user: `CLAUDE_CONFIG_DIR=~/.claude-phone claude auth login`;
    - fill in `claude-brain/phone-claude.service`, copy it to `/etc/systemd/system/`, then `systemctl enable --now phone-claude`.
 6. Dial `600` (echo test), then `2` and ask something.
-7. Optional: Claude Code chats for digit 2 ([CLAUDE-CHATS.md](CLAUDE-CHATS.md)), the iPhone softphones ([channels/softphone.md](channels/softphone.md)) and the Telegram bot ([channels/telegram.md](channels/telegram.md)).
+7. Optional: Claude Code chats for digit 2 ([CLAUDE-CHATS.md](CLAUDE-CHATS.md)), the iPhone softphones ([channels/softphone.md](channels/softphone.md)) and the Telegram bot ([channels/telegram.md](channels/telegram.md)). [CALL-ME.md](CALL-ME.md) covers having the server phone you.
 
 ## Things worth knowing
 

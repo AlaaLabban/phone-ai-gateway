@@ -34,4 +34,4 @@ The bridge's contract is agent-neutral: a `<id>.q` file in, a `<id>.a` file out.
 
 ## 4. Nice to have
 
-Per-extension personalities, a morning-brief ring, ringing the phone for server alerts, scheduled "remind me at five" rings, Home Assistant voice control, a short Q&A memory across calls, a retry or push fallback when a ring-back is not answered, and a "repeat" key after an answer.
+Per-extension personalities, a morning-brief ring, hooking server alerts up to [call-me](CALL-ME.md), scheduled "remind me at five" rings, Home Assistant voice control, a short Q&A memory across calls, a retry or push fallback when a ring-back is not answered, and a "repeat" key after an answer.

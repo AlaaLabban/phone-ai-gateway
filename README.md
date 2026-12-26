@@ -27,6 +27,7 @@ Telegram voice note -------------+                                   |          
 | iPhone softphone via Siperb, ring-back to the iPhone ([docs](docs/channels/softphone.md)) | Built, tested from the iPhone |
 | iPhone softphone via Groundwire, direct audio | Configured, not yet tested |
 | Telegram voice notes in, voice notes out ([docs](docs/channels/telegram.md)) | Built, self-tested; not yet run against Telegram |
+| `scripts/call-me.sh "message"`: rings every phone at once and speaks it ([docs](docs/CALL-ME.md)) | Built, tested with the handset and the iPhone ringing together |
 | Extension 1: local model | Planned |
 | "Answer via speaker" | Planned |
 | WhatsApp | Planned, sketch in [docs/channels/whatsapp.md](docs/channels/whatsapp.md) |
@@ -60,7 +61,7 @@ phone-tts/         offline Arabic voice container
 claude-brain/      host-side bridge to Claude: one-shot `claude -p` or Remote Control chats, hooks, systemd unit
 telegram/          the Telegram bot and its systemd unit
 systemd/           timer that keeps the SIP TLS certificate fresh
-scripts/           config rendering, model fetching, TLS certificate sync, a pre-commit check for stray secrets
+scripts/           the call-me command, config rendering, model fetching, TLS certificate sync, a pre-commit check for stray secrets
 docs/              design, hardware, operations, notes access, Claude chats, roadmap, channels
 ```
 
